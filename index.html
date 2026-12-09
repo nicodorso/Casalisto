@@ -92,6 +92,12 @@
   .tag.src{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
   .tag.low{background:var(--warn-soft);border-color:var(--warn-line);color:var(--warn)}
   .tag.prog{background:var(--ok-soft);border-color:transparent;color:var(--ok)}
+  .tag.must{background:var(--bad-soft);border-color:var(--bad-line);color:var(--bad)}
+  .tag.should{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+  .tag.optional{background:var(--fill);color:var(--muted)}
+  .seg{display:flex;gap:6px;margin:8px 0 4px}
+  .seg .chip{flex:1;text-align:center}
+  .snzopt{display:block;width:100%;margin:8px 0}
   .card.sug{border-color:var(--accent-line);background:var(--accent-soft)}
   .banner{background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:10px;padding:10px 12px;font-size:14px;margin:10px 0}
   .banner.err{background:var(--bad-soft);border-color:var(--bad-line);color:var(--bad)}
@@ -148,7 +154,7 @@
 <script>
 // ====== CONFIG ======
 // Paste your Apps Script Web App URL (https://script.google.com/macros/s/.../exec)
-const BACKEND_URL = 'https://script.google.com/macros/s/AKfycbwQ_qkmUGnxPtF_E3oHtDWImQcaIjJAHmWSH3ROfK41pYtdYFC6g6I-w0DPp19dPIt4sA/exec';
+const BACKEND_URL = 'PASTE_WEB_APP_URL_HERE';
 
 // ====== ASSET TEMPLATES ======
 const APPLIANCE_TYPES = ['Refrigerator','Dishwasher','Oven / Range','Cooktop','Microwave','Range hood','Washer','Dryer',
@@ -307,6 +313,16 @@ function blobB64(blob){
 // ====== RENDER ======
 // Tickets you're actually working with (suggestions and dismissed ones are excluded)
 function activeTasks(){ return DATA.tasks.filter(t=>t.active!=='no' && t.status!=='suggested' && t.status!=='dismissed'); }
+const PRI_LABEL = {must:'Must do', should:'Should do', optional:'Optional'};
+const PRI_RANK = {must:0, should:1, optional:2};
+function pri(t){ return PRI_RANK[t.priority]!==undefined ? t.priority : 'should'; }
+function focusLevel(){ const f=(DATA.profile||{}).focus_level; return f==='must'||f==='should' ? f : 'all'; }
+function focusRank(){ const f=focusLevel(); return f==='must'?0 : f==='should'?1 : 2; }
+function isSnoozed(t){ return isDate(t.snoozed_until) && t.snoozed_until > today(); }
+function snoozedTasks(){ return activeTasks().filter(isSnoozed); }
+function hiddenByFocus(){ return activeTasks().filter(t=>!isSnoozed(t) && PRI_RANK[pri(t)]>focusRank()); }
+function visibleTasks(){ return activeTasks().filter(t=>!isSnoozed(t) && PRI_RANK[pri(t)]<=focusRank()); }
+function priTag(t){ const p=pri(t); return '<span class="tag '+p+'">'+PRI_LABEL[p]+'</span>'; }
 function suggestedTasks(){ return DATA.tasks.filter(t=>t.status==='suggested'); }
 function runningJobs(){ return (DATA.jobs||[]).filter(j=>j.status==='queued'||j.status==='running'); }
 function failedJobs(){ return (DATA.jobs||[]).filter(j=>j.status==='error' && !DISMISSED_JOBS[j.id]); }
@@ -339,7 +355,7 @@ function dueInfo(t){
 function render(){
   const main = $('#main');
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.v===VIEW));
-  const overdue = activeTasks().filter(t=>dueInfo(t).n<0).length;
+  const overdue = visibleTasks().filter(t=>dueInfo(t).n<0).length;
   $('#dueBadge').innerHTML = overdue ? '<span class="badge">'+overdue+'</span>' : '';
   if(VIEW==='due') main.innerHTML = viewDue();
   else if(VIEW==='done') main.innerHTML = viewDone();
@@ -357,19 +373,20 @@ function taskCard(t){
   const issue = t.kind==='issue';
   return '<div class="card" data-edit="'+esc(t.id)+'"><div class="row"><div>'+
     '<div class="t">'+esc(t.task)+'</div>'+
-    '<div class="meta">'+(issue?'<span class="tag low">Issue</span>':'<span class="tag">'+esc(t.category||'General')+'</span>')+
+    '<div class="meta">'+(issue?'<span class="tag low">Issue</span>':priTag(t)+'<span class="tag">'+esc(t.category||'General')+'</span>')+
       (t.status==='in_progress'?'<span class="tag prog">In progress</span>':'')+assetTag(t)+srcTag(t)+(issue?'':'every '+esc(t.every_days)+' days')+'</div>'+
     '<div class="meta"><span class="'+di.cls+'">'+di.txt+'</span> · '+fmt(t.next_due)+'</div>'+
     (issue?'':'<div class="meta">'+last+'</div>')+
     (t.rationale?'<div class="meta">'+esc(t.rationale)+'</div>':'')+
     (t.notes?'<div class="meta">'+esc(t.notes)+'</div>':'')+
-    '</div><button class="btn sm" data-done="'+esc(t.id)+'">Done</button></div></div>';
+    '</div><div class="btns" style="flex-direction:column;margin:0"><button class="btn sm" data-done="'+esc(t.id)+'">Done</button>'+
+    (issue?'':'<button class="btn sec sm" data-snz="'+esc(t.id)+'">'+(isSnoozed(t)?'Unsnooze':'Snooze')+'</button>')+'</div></div></div>';
 }
 
 function sugCard(t){
   const url=safeUrl(t.source_url);
   return '<div class="card sug"><div class="t">'+esc(t.task)+'</div>'+
-    '<div class="meta"><span class="tag">'+esc(t.category||'General')+'</span>'+assetTag(t)+srcTag(t)+'</div>'+
+    '<div class="meta">'+priTag(t)+'<span class="tag">'+esc(t.category||'General')+'</span>'+assetTag(t)+srcTag(t)+'</div>'+
     '<div class="meta">Every '+esc(t.every_days)+' days · first due '+fmt(t.next_due)+' · '+(t.who==='pro'?'hire a pro':'DIY')+'</div>'+
     (t.rationale?'<div class="meta">'+esc(t.rationale)+'</div>':'')+
     (url?'<div class="meta"><a class="src" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">View source ↗</a></div>':'')+
@@ -385,17 +402,26 @@ function jobBanners(){
   return h;
 }
 
+function focusBar(){
+  const f=focusLevel(), hid=hiddenByFocus().length;
+  const b=(k,l)=>'<button class="chip'+(f===k?' on':'')+'" data-focus="'+k+'">'+l+'</button>';
+  return '<div class="meta" style="margin-top:10px">Show me</div><div class="seg">'+b('must','Must do')+b('should','+ Should do')+b('all','Everything')+'</div>'+
+    (hid?'<div class="meta">'+hid+' lower-priority task'+(hid===1?'':'s')+' hidden. Start with the essentials, then widen this when you’re ready.</div>':'');
+}
 function viewDue(){
-  const ts = activeTasks().map(t=>({t, n:dueInfo(t).n})).sort((a,b)=>a.n-b.n);
+  const ts = visibleTasks().map(t=>({t, n:dueInfo(t).n})).sort((a,b)=>PRI_RANK[pri(a.t)]-PRI_RANK[pri(b.t)] || a.n-b.n);
   const over = ts.filter(x=>x.n<0), soon = ts.filter(x=>x.n>=0&&x.n<=30), later = ts.filter(x=>x.n>30);
-  const sug = suggestedTasks();
+  const sug = suggestedTasks(), snz = snoozedTasks().sort((a,b)=>String(a.snoozed_until).localeCompare(String(b.snoozed_until)));
   let h = jobBanners();
   if(sug.length) h += '<h2>Suggested ('+sug.length+')</h2><div class="meta" style="margin-bottom:8px">Review these before they become tickets. Source and confidence are shown on each; verify anything marked low confidence.</div>'+
     sug.map(sugCard).join('')+'<div style="margin:4px 0 8px"><button class="ghost" id="accAll">Accept all '+sug.length+'</button></div>';
+  if(activeTasks().length) h += focusBar();
   if(over.length) h += '<h2>Overdue ('+over.length+')</h2>'+over.map(x=>taskCard(x.t)).join('');
   if(soon.length) h += '<h2>Next 30 days</h2>'+soon.map(x=>taskCard(x.t)).join('');
   if(later.length) h += '<h2>Later</h2>'+later.map(x=>taskCard(x.t)).join('');
-  if(!ts.length) h = '<div class="empty"><img class="mascot" src="celebrate.png" alt="" onerror="this.remove()"><div>No tasks yet. Add some on the Tasks tab.</div></div>';
+  if(!ts.length && activeTasks().length && !snz.length) h += '<div class="empty"><img class="mascot" src="celebrate.png" alt="" onerror="this.remove()"><div>Nothing at this level. Widen “Show me” to see more.</div></div>';
+  if(snz.length) h += '<h2>Snoozed ('+snz.length+')</h2>'+snz.map(t=>taskCard(t).replace('<div class="meta"><span class=','<div class="meta">Back on <b>'+fmt(t.snoozed_until)+'</b> · <span class=')).join('');
+  if(!activeTasks().length) h = jobBanners()+'<div class="empty"><img class="mascot" src="celebrate.png" alt="" onerror="this.remove()"><div>No tasks yet. Add some on the Tasks tab.</div></div>';
   return h;
 }
 
@@ -432,7 +458,7 @@ function viewTasks(){
     if(grp!==c){ c=grp; h+='<h2>'+esc(c)+'</h2>'; }
     const di=dueInfo(t);
     h += '<div class="card" data-edit="'+esc(t.id)+'"><div class="t">'+esc(t.task)+'</div>'+
-      '<div class="meta">'+assetTag(t)+srcTag(t)+(t.status==='in_progress'?'<span class="tag prog">In progress</span>':'')+
+      '<div class="meta">'+(t.kind==='issue'?'':priTag(t))+assetTag(t)+srcTag(t)+(t.status==='in_progress'?'<span class="tag prog">In progress</span>':'')+(isSnoozed(t)?'<span class="tag">Snoozed to '+fmt(t.snoozed_until)+'</span>':'')+
       (t.kind==='issue'?'Reported '+fmt(t.created||t.next_due):'Every '+esc(t.every_days)+' days · <span class="'+di.cls+'">'+fmt(t.next_due)+'</span>')+'</div>'+
       '<div class="meta">'+(t.last_done?'Last done '+fmt(t.last_done):'Never logged')+'</div></div>';
   });
@@ -490,6 +516,8 @@ function viewAssets(){
 // ====== EVENTS ======
 function bind(){
   document.querySelectorAll('[data-done]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); openDone(b.dataset.done); });
+  document.querySelectorAll('[data-snz]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); openSnooze(b.dataset.snz); });
+  document.querySelectorAll('[data-focus]').forEach(b=>b.onclick=()=>setFocus(b.dataset.focus));
   document.querySelectorAll('[data-sacc]').forEach(b=>b.onclick=()=>setTaskStatus(b.dataset.sacc,'open','Added to your tickets'));
   document.querySelectorAll('[data-sdis]').forEach(b=>b.onclick=()=>setTaskStatus(b.dataset.sdis,'dismissed','Dismissed'));
   document.querySelectorAll('[data-sedit]').forEach(b=>b.onclick=()=>openTask(b.dataset.sedit));
@@ -526,6 +554,22 @@ async function run(btn, fn, busy){
   finally{ btn.disabled=false; btn.textContent=old; }
 }
 
+function setFocus(level){
+  optimistic(()=>{ DATA.profile=Object.assign({},DATA.profile,{focus_level:level}); }, ()=>api('saveProfile',{profile:{focus_level:level}}));
+}
+function snoozeTask(id,days){
+  return optimistic(()=>{ const x=taskById(id); if(x) x.snoozed_until = days ? addDaysISO(today(),days) : ''; },
+    ()=>api('snooze',{id,days}), days ? 'Snoozed' : 'Back on your list');
+}
+function openSnooze(id){
+  const t=taskById(id); if(!t){ toast('Could not find that task. Pull to refresh and try again.'); return; }
+  if(isSnoozed(t)){ snoozeTask(id,0); return; }
+  modal('<h3>Snooze</h3><div class="meta">'+esc(t.task)+'</div><div class="meta">It disappears from your list, then comes back on its own.</div>'+
+    '<button class="btn sec snzopt" data-d="1">1 day</button><button class="btn sec snzopt" data-d="7">1 week</button><button class="btn sec snzopt" data-d="30">1 month</button>'+
+    '<div class="actions"><button class="btn sec" id="m_cancel">Cancel</button></div>');
+  $('#m_cancel').onclick=closeModal;
+  document.querySelectorAll('.snzopt').forEach(b=>b.onclick=()=>{ closeModal(); snoozeTask(id,parseInt(b.dataset.d,10)); });
+}
 function openDone(taskId){
   const t = taskId ? DATA.tasks.find(x=>String(x.id)===String(taskId)) : null;
   if(taskId && !t){ toast('Could not find that task. Pull to refresh and try again.'); return; }
@@ -550,7 +594,7 @@ function openDone(taskId){
       const x=taskById(t.id); if(!x) return;
       DATA.log=[{id:'tmp'+Date.now(),date,task_id:x.id,task:x.task,cost,notes}].concat(DATA.log||[]);
       if(x.kind==='issue'){ x.last_done=date; x.status='closed'; x.active='no'; }
-      else { x.last_done=date; x.next_due=addDaysISO(date, parseInt(x.every_days,10)||365); }
+      else { x.last_done=date; x.next_due=addDaysISO(date, parseInt(x.every_days,10)||365); x.snoozed_until=''; }
     }, ()=>api('complete',{task_id:t.id,date,cost,notes}), 'Logged');
   };
 }
@@ -596,6 +640,8 @@ function openTask(id, presetAsset, newKind){
     (issue?'<label>Target date</label><input id="f_next" type="date" value="'+esc(t.next_due)+'"><input id="f_every" type="hidden" value="">'
          :'<div class="two"><div><label>Repeat every (days)</label><input id="f_every" type="number" inputmode="numeric" value="'+esc(t.every_days)+'"></div>'+
           '<div><label>Next due</label><input id="f_next" type="date" value="'+esc(t.next_due)+'"></div></div>')+
+    (issue?'':'<label>Priority</label><select id="f_pri">'+['must','should','optional'].map(k=>'<option value="'+k+'"'+(pri(t)===k?' selected':'')+'>'+PRI_LABEL[k]+'</option>').join('')+'</select>')+
+    (isSnoozed(t)?'<div class="meta">Snoozed until '+fmt(t.snoozed_until)+' <button class="ghost" id="m_unsnz">Unsnooze</button></div>':'')+
     (isSug?'':'<label>Status</label><select id="f_status"><option value="open"'+(t.status!=='in_progress'?' selected':'')+'>Open</option><option value="in_progress"'+(t.status==='in_progress'?' selected':'')+'>In progress</option></select>')+
     '<label>Notes</label><textarea id="f_notes">'+esc(t.notes)+'</textarea>'+
     '<div class="actions"><button class="btn sec" id="m_cancel">Cancel</button><button class="btn" id="m_save">'+(isSug?'Add to tickets':'Save')+'</button></div>'+
@@ -606,9 +652,11 @@ function openTask(id, presetAsset, newKind){
     const st=$('#f_status');
     const task = Object.assign({}, t, {task:name, category:$('#f_cat').value.trim()||'General', asset_id:$('#f_asset').value,
       every_days:$('#f_every').value, next_due:$('#f_next').value, notes:$('#f_notes').value, active:'yes',
+      priority: $('#f_pri') ? $('#f_pri').value : (t.priority||'should'),
       status: isSug ? 'open' : (st ? st.value : 'open')});
     setData(await api('saveTask',{task})); closeModal(); toast('Saved');
   });
+  const un=$('#m_unsnz'); if(un) un.onclick=()=>{ closeModal(); snoozeTask(id,0); };
   const del=$('#m_del'); if(del) del.onclick=e=>{
     if(isSug){ run(e.target, async ()=>{ setData(await api('setStatus',{id,status:'dismissed'})); closeModal(); toast('Dismissed'); }); return; }
     if(!confirm('Remove this from your list? Its log history stays.')) return;
@@ -640,7 +688,7 @@ const PLAN_SHAPE = '{"plans":[{"asset_id":"<copy from the item>","manual_url":nu
   '"useful_life":{"low_years":10,"high_years":15,"basis":"one short sentence"},'+
   '"suggestions":[{"task":"","category":"","every_days":365,"first_due_in_days":30,"rationale":"one sentence (cite manual page if known)",'+
   '"source_type":"manufacturer_manual|manufacturer_site|industry_guidance|general_knowledge","source_url":null,'+
-  '"confidence":"high|medium|low","who":"diy|pro"}]}]}';
+  '"confidence":"high|medium|low","who":"diy|pro","priority":"must|should|optional"}]}]}';
 
 function buildExport(){
   const p=DATA.profile||{};
@@ -654,7 +702,8 @@ function buildExport(){
   });
   return 'I’m building a home maintenance plan. For EACH item below, research its maintenance schedule: find the manufacturer’s owner’s/care manual for the exact brand and model and read it. '+
     'If you can’t find it or can’t match the model, use reputable best-practice sources and say so. Use primary sources, only cite URLs you actually opened, and mark anything uncertain as low confidence. '+
-    'Account for the home’s location and each item’s age. Don’t repeat existing_tasks. Useful life is a typical range, not a prediction.\n\n'+
+    'Account for the home’s location and each item’s age. Don’t repeat existing_tasks. Useful life is a typical range, not a prediction. '+
+    'Set priority for each task: must = safety, prevents major damage or costly failure, or required to keep the warranty; should = recommended upkeep; optional = nice to have.\n\n'+
     'HOME: '+home+'\n\nITEMS (JSON):\n'+JSON.stringify(items,null,1)+'\n\n'+
     'First, briefly tell me per item whether you found the manual and whether the model matched. Then give ONE JSON object in a code block, in exactly this shape, so I can paste it into my app:\n'+PLAN_SHAPE;
 }
